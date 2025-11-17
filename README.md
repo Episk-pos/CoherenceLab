@@ -20,32 +20,37 @@ CoherenceLab enables researchers to:
 
 ## 🏗️ Architecture
 
-```
-┌─────────────────┐     WebSocket      ┌──────────────────────┐
-│   IoT Devices   │ ──────────────────→ │                      │
-│  (Entropy Gen)  │                     │  Backend Collector   │
-└─────────────────┘                     │   (Node + Fastify)   │
-                                        │                      │
-┌─────────────────┐     HTTP API       │  - Auth & Devices    │
-│   Web UI        │ ←─────────────────→ │  - Sample Ingestion  │
-│ (React + Vite)  │                     │  - Storj Archival    │
-└─────────────────┘                     └──────────┬───────────┘
-                                                   │
-                                                   ↓
-                                        ┌──────────────────────┐
-                                        │    PostgreSQL DB     │
-                                        │  (150GB Rolling      │
-                                        │   Window)            │
-                                        └──────────┬───────────┘
-                                                   │
-                                        ┌──────────┴───────────┐
-                                        │                      │
-                                        ↓                      ↓
-                                 ┌─────────────┐      ┌──────────────┐
-                                 │   Storj     │      │  Analyzer    │
-                                 │  (Archive)  │      │  (Python +   │
-                                 │             │      │   FastAPI)   │
-                                 └─────────────┘      └──────────────┘
+```mermaid
+flowchart
+    subgraph IoT["IoT Devices (Entropy Gen)"]
+    end
+
+    subgraph UI["Web UI (React + Vite)"]
+    end
+
+    subgraph BE["Backend Collector (Node + Fastify)
+- Auth & Devices
+- Sample Ingestion
+- Storj Archival"]
+    end
+
+    subgraph DB["PostgreSQL DB
+(150GB Rolling Window)"]
+    end
+
+    subgraph Storj["Storj (Archive)"]
+    end
+
+    subgraph Analyzer["Analyzer (Python + FastAPI)"]
+    end
+
+    IoT -- "WebSocket" --> BE
+    UI <-->|"HTTP API"| BE
+
+    BE --> DB
+    DB --> Storj
+    DB --> Analyzer
+
 ```
 
 ### Services
