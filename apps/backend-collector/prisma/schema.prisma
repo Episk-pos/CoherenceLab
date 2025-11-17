@@ -121,6 +121,7 @@ model StorjChunk {
   bucket       String
   objectKey    String           @map("object_key")
   sizeBytes    BigInt           @map("size_bytes")
+  byteCount    BigInt           @map("byte_count") // Total entropy bytes (sum of sample data)
   sampleCount  Int              @map("sample_count")
   minTimestamp DateTime         @map("min_timestamp")
   maxTimestamp DateTime         @map("max_timestamp")
@@ -130,6 +131,7 @@ model StorjChunk {
   createdAt    DateTime         @default(now()) @map("created_at")
 
   entropySamples EntropySample[]
+  chunkAnalyses  ChunkAnalysis[]
 
   @@index([status])
   @@index([minTimestamp, maxTimestamp])
@@ -188,4 +190,65 @@ model MaintenanceLog {
 
   @@index([executedAt])
   @@map("maintenance_log")
+}
+
+// ============================================================================
+// Long-Term Statistical Persistence Tables
+// These tables are NOT subject to the rolling window and persist indefinitely
+// ============================================================================
+
+// Chunk-level analysis results
+// Computed when a 4GB chunk is finalized and uploaded to Storj
+model ChunkAnalysis {
+  id        String   @id @default(uuid())
+  chunkId   String   @map("chunk_id")
+  tests     Json     // Test names and basic results { frequency: {...}, entropy: {...} }
+  metrics   Json     // Detailed metrics and statistics
+  createdAt DateTime @default(now()) @map("created_at")
+
+  chunk StorjChunk @relation(fields: [chunkId], references: [id], onDelete: Cascade)
+
+  @@index([chunkId])
+  @@index([createdAt])
+  @@map("chunk_analysis")
+}
+
+// Device-level statistics bucketed by time
+// Allows long-term tracking of device entropy characteristics
+model DeviceTimesliceStats {
+  id                    String   @id @default(uuid())
+  deviceId              String   @map("device_id")
+  bucketStart           DateTime @map("bucket_start")
+  bucketEnd             DateTime @map("bucket_end")
+  sampleCount           BigInt   @map("sample_count")
+  byteCount             BigInt   @map("byte_count")
+  entropyEstimate       Float?   @map("entropy_estimate") // Shannon entropy
+  uniformityChiSquare   Json?    @map("uniformity_chi_square") // Chi-square test results
+  runsTest              Json?    @map("runs_test") // Runs test results
+  autocorrelation       Json?    @map("autocorrelation") // Autocorrelation metrics
+  extra                 Json     @default("{}") // Extensible for future metrics
+  createdAt             DateTime @default(now()) @map("created_at")
+
+  @@index([deviceId, bucketStart])
+  @@index([bucketStart, bucketEnd])
+  @@index([createdAt])
+  @@map("device_timeslice_stats")
+}
+
+// Cross-device coherence statistics
+// Tracks correlation between device pairs over time windows
+model CoherenceStats {
+  id                  String   @id @default(uuid())
+  bucketStart         DateTime @map("bucket_start")
+  bucketEnd           DateTime @map("bucket_end")
+  deviceAId           String   @map("device_a_id")
+  deviceBId           String   @map("device_b_id")
+  correlationMetrics  Json     @map("correlation_metrics") // Cross-correlation results
+  tests               Json     @default("{}") // Additional coherence tests
+  createdAt           DateTime @default(now()) @map("created_at")
+
+  @@index([deviceAId, deviceBId, bucketStart])
+  @@index([bucketStart, bucketEnd])
+  @@index([createdAt])
+  @@map("coherence_stats")
 }

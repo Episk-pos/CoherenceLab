@@ -13,6 +13,7 @@ import { authMiddleware } from './lib/auth-middleware.js';
 import { authRoutes } from './modules/auth/routes.js';
 import { deviceRoutes } from './modules/devices/routes.js';
 import { profileRoutes } from './modules/profiles/routes.js';
+import { metricsRoutes } from './modules/metrics/routes.js';
 import { entropyWebSocket } from './modules/ingestion/websocket.js';
 import { initializeSpool } from './modules/storage/spool.js';
 import { startMaintenanceScheduler } from './modules/maintenance/rolling-window.js';
@@ -71,6 +72,7 @@ fastify.get('/readyz', async (request, reply) => {
 await fastify.register(authRoutes, { prefix: '/api/auth' });
 await fastify.register(deviceRoutes, { prefix: '/api/devices' });
 await fastify.register(profileRoutes, { prefix: '/api' });
+await fastify.register(metricsRoutes, { prefix: '/api/metrics' });
 
 // Register WebSocket handler
 await fastify.register(entropyWebSocket);

@@ -21,58 +21,112 @@ CoherenceLab enables researchers to:
 ## 🏗️ Architecture
 
 ```mermaid
-flowchart
-    subgraph IoT["IoT Devices (Entropy Gen)"]
+flowchart TB
+    subgraph Devices["IoT Devices (Entropy Sources)"]
+        D1[Device 1]
+        D2[Device 2]
+        D3[Device N]
+    end
+
+    subgraph Backend["Backend Collector (Node.js + Fastify)"]
+        WS[WebSocket Handler]
+        API[REST API]
+        Stats[Statistics Service]
+    end
+
+    subgraph Storage["Data Storage"]
+        PG[(PostgreSQL)]
+        Hot["Hot Data
+        ~150GB Rolling Window
+        - entropy_samples"]
+        Long["Long-Term Stats
+        (Permanent)
+        - chunk_analysis
+        - device_timeslice_stats
+        - coherence_stats"]
+        PG --- Hot
+        PG --- Long
+    end
+
+    subgraph Archive["Storj Decentralized Storage"]
+        Chunks["4GB Data Chunks
+        + .meta.json sidecars"]
+    end
+
+    subgraph Analysis["Analyzer Service (Python + FastAPI)"]
+        Tests[Statistical Tests]
+        Jobs[Job Queue]
     end
 
     subgraph UI["Web UI (React + Vite)"]
+        Dash[Dashboard]
+        Metrics[Long-Term Metrics]
     end
 
-    subgraph BE["Backend Collector (Node + Fastify)
-- Auth & Devices
-- Sample Ingestion
-- Storj Archival"]
-    end
-
-    subgraph DB["PostgreSQL DB
-(150GB Rolling Window)"]
-    end
-
-    subgraph Storj["Storj (Archive)"]
-    end
-
-    subgraph Analyzer["Analyzer (Python + FastAPI)"]
-    end
-
-    IoT -- "WebSocket" --> BE
-    UI <-->|"HTTP API"| BE
-
-    BE --> DB
-    DB --> Storj
-    DB --> Analyzer
-
+    D1 & D2 & D3 -->|"Entropy Samples"| WS
+    WS --> Hot
+    Hot -->|"4GB Chunks"| Chunks
+    Hot -->|"Compute Stats"| Stats
+    Stats --> Long
+    API --> Long
+    API --> Hot
+    Metrics -->|"Query"| API
+    Dash -->|"Query"| API
+    Hot <--> Tests
+    Chunks <-.->|"Re-analysis"| Tests
+    Tests --> Long
 ```
 
 ### Services
 
 - **Backend Collector** (TypeScript + Node.js + Fastify)
-  - User authentication (JWT)
-  - Device management
+  - User authentication (JWT with HTTP-only cookies)
+  - Device management with secure token generation
   - Real-time entropy ingestion via WebSocket
-  - Rolling window maintenance (150GB limit)
-  - Storj archival (4GB chunks)
+  - Rolling window maintenance (configurable, default 150GB)
+  - Storj archival (4GB chunks with metadata sidecars)
+  - **Long-term statistics computation**
+  - **Metrics API** for historical data access
 
 - **Analyzer** (Python + FastAPI)
-  - Statistical randomness tests (NIST-based)
-  - Autocorrelation analysis
-  - Cross-correlation (coherence detection)
+  - Statistical randomness tests (NIST SP 800-22 based)
+  - Autocorrelation analysis (temporal patterns)
+  - Cross-correlation (spatial coherence detection)
   - Job queue management
+  - Support for re-analysis from Storj archives
 
 - **Web UI** (React + TypeScript + Vite)
-  - User dashboard
-  - Device management
-  - Analysis job creation
+  - User dashboard with real-time device status
+  - Device management and configuration
+  - Analysis job creation and monitoring
   - Results visualization
+  - **Long-term metrics exploration**
+
+### Data Persistence Strategy
+
+CoherenceLab implements a **dual-layer data architecture**:
+
+1. **Hot Layer** (PostgreSQL Rolling Window)
+   - Raw entropy samples: ~150GB (configurable via `MAX_DB_SIZE_GB`)
+   - Automatic pruning of oldest data
+   - Fast queries for recent data
+   - Partitioned by timestamp for efficient deletion
+
+2. **Long-Term Layer** (PostgreSQL + Storj)
+   - **Statistical summaries** persist indefinitely in PostgreSQL:
+     - `chunk_analysis`: Per-chunk statistics
+     - `device_timeslice_stats`: Device metrics over time buckets
+     - `coherence_stats`: Cross-device correlation measurements
+   - **Raw data archives** on Storj:
+     - 4GB chunks with `.meta.json` sidecar files
+     - Catalog reconstructable from sidecar metadata
+     - Enables deep re-analysis without raw data in database
+
+This approach provides:
+- ✅ Fast access to recent data
+- ✅ Long-term statistical trends without storage bloat
+- ✅ Ability to re-analyze historical data from archives
+- ✅ Disaster recovery via Storj metadata sidecars
 
 ---
 
@@ -306,24 +360,135 @@ Measures correlation between different devices over shared time windows.
 
 ---
 
+## 📈 Long-Term Metrics API
+
+CoherenceLab provides dedicated API endpoints for querying historical statistics that persist beyond the rolling window. These metrics are computed automatically when chunks are archived and remain available indefinitely.
+
+### Query Device History
+
+Get timeslice statistics for a specific device:
+
+```bash
+GET /api/metrics/device/:deviceId?from=2025-01-01T00:00:00Z&to=2025-12-31T23:59:59Z
+```
+
+Response includes:
+- Sample counts and byte counts per time bucket
+- Entropy estimates
+- Uniformity chi-square test results
+- Runs test results (if available)
+- Autocorrelation metrics (if available)
+
+### Query Coherence Between Devices
+
+Get cross-correlation statistics between two devices:
+
+```bash
+GET /api/metrics/coherence?deviceA={uuid}&deviceB={uuid}&from=2025-01-01T00:00:00Z&to=2025-12-31T23:59:59Z
+```
+
+Response includes:
+- Pearson correlation coefficients over time
+- Device-pair statistics
+- Time-bucketed measurements
+
+### Query Chunk Analysis
+
+Get analysis results for archived chunks:
+
+```bash
+GET /api/metrics/chunks?from=2025-01-01T00:00:00Z&to=2025-12-31T23:59:59Z
+```
+
+Response includes:
+- Chunk metadata (size, sample count, time range)
+- Basic entropy and uniformity statistics
+- Storj object keys for retrieval
+
+### Device Summary Statistics
+
+Get aggregated summary for a device:
+
+```bash
+GET /api/metrics/device/:deviceId/summary?from=2025-01-01T00:00:00Z&to=2025-12-31T23:59:59Z
+```
+
+Response includes:
+- Total samples and bytes over period
+- Average entropy
+- Time range coverage
+- Number of timeslices
+
+### Global Summary
+
+Get system-wide statistics:
+
+```bash
+GET /api/metrics/global/summary?from=2025-01-01T00:00:00Z&to=2025-12-31T23:59:59Z
+```
+
+Response includes:
+- Count of device timeslices
+- Count of coherence measurements
+- Count of archived chunks
+
+### Example Usage
+
+```javascript
+// Fetch device entropy over the past year
+const response = await fetch(
+  `/api/metrics/device/${deviceId}?` +
+  `from=${new Date('2024-01-01').toISOString()}&` +
+  `to=${new Date('2024-12-31').toISOString()}`,
+  {
+    credentials: 'include' // Include auth cookie
+  }
+);
+
+const data = await response.json();
+
+// Plot entropy over time
+const entropyTimeSeries = data.stats.map(s => ({
+  timestamp: s.bucketStart,
+  entropy: s.entropyEstimate
+}));
+```
+
+---
+
 ## 🗄️ Database Management
 
 ### Rolling Window
 
-CoherenceLab automatically maintains a ~150GB rolling window:
+CoherenceLab automatically maintains a configurable rolling window (default ~150GB):
 
 1. **Hourly maintenance job** checks database size
-2. When size exceeds 150GB:
+2. When size exceeds `MAX_DB_SIZE_GB` (default 150):
    - Oldest **archived** samples (linked to Storj) are deleted
-   - Only samples older than 7 days are eligible
+   - Only samples older than `MIN_RETENTION_DAYS` (default 7) are eligible
 3. **VACUUM** runs to reclaim disk space
+4. **Long-term statistics are never deleted** - only raw samples
 
-### Storj Archival
+Configuration via environment variables:
+```env
+MAX_DB_SIZE_GB=150        # Maximum database size before pruning
+MIN_RETENTION_DAYS=7      # Minimum retention period
+MAINTENANCE_INTERVAL_HOURS=1  # How often to check
+```
+
+### Storj Archival with Sidecar Metadata
 
 1. Samples are appended to a local spool file as they arrive
-2. When spool reaches **4GB**, it's uploaded to Storj
-3. Database records are updated with `storj_chunk_id`
-4. Local spool file is kept for 24h then deleted
+2. When spool reaches **4GB**, it's uploaded to Storj:
+   - **Data chunk**: `coherencelab/chunks/YYYY/MM/DD/chunk_{uuid}.bin`
+   - **Metadata sidecar**: Same path + `.meta.json`
+3. Sidecar contains:
+   - Chunk ID, timestamps, device IDs, sample count
+   - Basic statistics (entropy estimate, ones fraction)
+   - Enables catalog reconstruction without database
+4. Database records are updated with `storj_chunk_id`
+5. **Statistics are computed** for the chunk (stored in `chunk_analysis`, `device_timeslice_stats`, `coherence_stats`)
+6. Local spool file is kept for 24h then deleted
 
 To retrieve archived data:
 ```sql
@@ -331,6 +496,16 @@ To retrieve archived data:
 SELECT * FROM storj_chunks
 WHERE min_timestamp >= '2025-01-01'
   AND max_timestamp <= '2025-01-31';
+
+-- Get analysis for those chunks
+SELECT ca.* FROM chunk_analysis ca
+JOIN storj_chunks sc ON ca.chunk_id = sc.id
+WHERE sc.min_timestamp >= '2025-01-01';
+
+-- Get device statistics even after raw data is purged
+SELECT * FROM device_timeslice_stats
+WHERE device_id = 'your-device-id'
+  AND bucket_start >= '2025-01-01';
 ```
 
 ---
