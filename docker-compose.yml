@@ -1,0 +1,91 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:16-alpine
+    container_name: coherencelab-postgres
+    environment:
+      POSTGRES_USER: coherence
+      POSTGRES_PASSWORD: coherence
+      POSTGRES_DB: coherencelab
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U coherence"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Backend Collector Service
+  backend-collector:
+    build:
+      context: .
+      dockerfile: apps/backend-collector/Dockerfile
+    container_name: coherencelab-backend
+    environment:
+      DATABASE_URL: postgresql://coherence:coherence@postgres:5432/coherencelab
+      PORT: 3000
+      NODE_ENV: production
+      JWT_SECRET: ${JWT_SECRET:-change-this-secret-in-production}
+      JWT_EXPIRES_IN: 7d
+      CORS_ORIGIN: http://localhost
+      STORJ_ACCESS_GRANT: ${STORJ_ACCESS_GRANT:-}
+      STORJ_BUCKET: coherencelab-entropy
+      STORJ_CHUNK_SIZE_GB: 4
+      SPOOL_DIRECTORY: /app/spool
+      MAX_DB_SIZE_GB: 150
+      MIN_RETENTION_DAYS: 7
+      MAINTENANCE_INTERVAL_HOURS: 1
+      ANALYZER_URL: http://analyzer:8000
+      ANALYZER_API_KEY: ${ANALYZER_API_KEY:-dev-api-key}
+    ports:
+      - "3000:3000"
+    volumes:
+      - spool-data:/app/spool
+    depends_on:
+      postgres:
+        condition: service_healthy
+    command: >
+      sh -c "
+        npx prisma migrate deploy &&
+        node dist/server.js
+      "
+
+  # Analyzer Service
+  analyzer:
+    build:
+      context: .
+      dockerfile: apps/analyzer/Dockerfile
+    container_name: coherencelab-analyzer
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: coherence
+      POSTGRES_PASSWORD: coherence
+      POSTGRES_DB: coherencelab
+      API_KEY: ${ANALYZER_API_KEY:-dev-api-key}
+      PORT: 8000
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # Web Frontend
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+    container_name: coherencelab-web
+    ports:
+      - "80:80"
+    depends_on:
+      - backend-collector
+      - analyzer
+
+volumes:
+  postgres-data:
+  spool-data:
