@@ -2,6 +2,7 @@
   "name": "coherencelab",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@10.24.0",
   "description": "Distributed entropy collection and coherence analysis platform",
   "workspaces": [
     "apps/*",
