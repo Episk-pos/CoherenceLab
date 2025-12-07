@@ -1,18 +1,20 @@
 import { useParams, Link } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
+import { api } from '@/lib/api';
+import type { AnalysisJob, AnalysisResult } from '@/lib/database.types';
+
+type JobWithResults = AnalysisJob & { results: AnalysisResult[] };
 
 export default function AnalysisDetailPage() {
   const { id } = useParams<{ id: string }>();
 
-  const { data, isLoading } = useQuery({
+  const { data, isLoading } = useQuery<JobWithResults>({
     queryKey: ['analysis-job', id],
-    queryFn: async () => {
-      const response = await fetch(`http://localhost:8000/analysis/jobs/${id}`);
-      return response.json();
-    },
-    refetchInterval: (data: any) => {
+    queryFn: () => api.analysis.getJob(id!),
+    refetchInterval: (query) => {
+      const data = query.state.data;
       // Stop polling if job is completed or failed
-      return data?.job?.status === 'completed' || data?.job?.status === 'failed' ? false : 3000;
+      return data?.status === 'completed' || data?.status === 'failed' ? false : 3000;
     },
   });
 
@@ -24,7 +26,8 @@ export default function AnalysisDetailPage() {
     return <div className="text-center py-12 text-gray-500">Analysis not found</div>;
   }
 
-  const { job, results } = data;
+  const job = data;
+  const results = data.results || [];
 
   return (
     <div className="space-y-6">
@@ -104,51 +107,56 @@ export default function AnalysisDetailPage() {
 
       {results.length > 0 && (
         <div className="space-y-4">
-          {results.map((result: any) => (
-            <div key={result.id} className="card">
-              <div className="flex items-start justify-between mb-4">
-                <h3 className="text-lg font-semibold text-gray-900 capitalize">
-                  {result.test_name.replace('_', ' ')} Test
-                </h3>
-                {result.summary.pass !== undefined && (
-                  <span className={`badge ${result.summary.pass ? 'badge-success' : 'badge-error'}`}>
-                    {result.summary.pass ? 'PASS' : 'FAIL'}
-                  </span>
+          {results.map((result) => {
+            const summary = result.summary as Record<string, unknown>;
+            const metrics = result.metrics as Record<string, unknown>;
+
+            return (
+              <div key={result.id} className="card">
+                <div className="flex items-start justify-between mb-4">
+                  <h3 className="text-lg font-semibold text-gray-900 capitalize">
+                    {result.test_name.replace('_', ' ')} Test
+                  </h3>
+                  {summary.pass !== undefined && (
+                    <span className={`badge ${summary.pass ? 'badge-success' : 'badge-error'}`}>
+                      {summary.pass ? 'PASS' : 'FAIL'}
+                    </span>
+                  )}
+                </div>
+
+                {result.device_id && (
+                  <div className="text-sm text-gray-600 mb-3">
+                    Device: {result.device_id}
+                  </div>
+                )}
+
+                {/* Summary */}
+                <div className="bg-gray-50 rounded-md p-4 mb-4">
+                  <h4 className="text-sm font-medium text-gray-700 mb-2">Summary</h4>
+                  <div className="grid grid-cols-2 gap-3 text-sm">
+                    {Object.entries(summary).map(([key, value]) => (
+                      <div key={key}>
+                        <span className="text-gray-500">{key}:</span>{' '}
+                        <span className="font-medium">
+                          {typeof value === 'number' ? value.toFixed(6) : String(value)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Metrics */}
+                {Object.keys(metrics).length > 0 && (
+                  <div>
+                    <h4 className="text-sm font-medium text-gray-700 mb-2">Detailed Metrics</h4>
+                    <pre className="bg-gray-50 rounded-md p-4 text-xs overflow-x-auto">
+                      {JSON.stringify(metrics, null, 2)}
+                    </pre>
+                  </div>
                 )}
               </div>
-
-              {result.device_id && (
-                <div className="text-sm text-gray-600 mb-3">
-                  Device: {result.device_id}
-                </div>
-              )}
-
-              {/* Summary */}
-              <div className="bg-gray-50 rounded-md p-4 mb-4">
-                <h4 className="text-sm font-medium text-gray-700 mb-2">Summary</h4>
-                <div className="grid grid-cols-2 gap-3 text-sm">
-                  {Object.entries(result.summary).map(([key, value]) => (
-                    <div key={key}>
-                      <span className="text-gray-500">{key}:</span>{' '}
-                      <span className="font-medium">
-                        {typeof value === 'number' ? value.toFixed(6) : String(value)}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Metrics */}
-              {Object.keys(result.metrics).length > 0 && (
-                <div>
-                  <h4 className="text-sm font-medium text-gray-700 mb-2">Detailed Metrics</h4>
-                  <pre className="bg-gray-50 rounded-md p-4 text-xs overflow-x-auto">
-                    {JSON.stringify(result.metrics, null, 2)}
-                  </pre>
-                </div>
-              )}
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

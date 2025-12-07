@@ -79,6 +79,7 @@ async def create_analysis_job(
     background_tasks: BackgroundTasks,
     db: Session = Depends(get_db),
     api_key: str = Depends(verify_api_key),
+    x_user_id: Optional[str] = Header(None),
 ):
     """
     Create a new analysis job.
@@ -87,9 +88,8 @@ async def create_analysis_job(
     """
     job_id = str(uuid.uuid4())
 
-    # For MVP, we use a dummy user_id
-    # In production, this would come from authenticated user
-    user_id = "00000000-0000-0000-0000-000000000000"
+    # User ID comes from authenticated request (passed via header from frontend)
+    user_id = x_user_id or "00000000-0000-0000-0000-000000000000"
 
     device_ids = request.device_ids or []
 
@@ -182,6 +182,7 @@ async def list_jobs(
     status: Optional[AnalysisJobStatus] = None,
     limit: int = 50,
     db: Session = Depends(get_db),
+    x_user_id: Optional[str] = Header(None),
 ):
     """
     List analysis jobs.
@@ -190,27 +191,31 @@ async def list_jobs(
         status: Filter by job status (optional)
         limit: Maximum number of jobs to return (default: 50)
     """
+    # Filter by user_id for multi-tenant isolation
+    user_filter = "AND user_id = :user_id" if x_user_id else ""
+
     if status:
-        query = text("""
+        query = text(f"""
             SELECT id, user_id, device_ids, time_range_start, time_range_end,
                    test_names, parameters, status, error_message,
                    created_at, started_at, completed_at
             FROM analysis_jobs
-            WHERE status = :status
+            WHERE status = :status {user_filter}
             ORDER BY created_at DESC
             LIMIT :limit
         """)
-        params = {"status": status.value, "limit": limit}
+        params = {"status": status.value, "limit": limit, "user_id": x_user_id}
     else:
-        query = text("""
+        query = text(f"""
             SELECT id, user_id, device_ids, time_range_start, time_range_end,
                    test_names, parameters, status, error_message,
                    created_at, started_at, completed_at
             FROM analysis_jobs
+            WHERE 1=1 {user_filter}
             ORDER BY created_at DESC
             LIMIT :limit
         """)
-        params = {"limit": limit}
+        params = {"limit": limit, "user_id": x_user_id}
 
     result = db.execute(query, params)
     jobs = []

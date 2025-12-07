@@ -1,14 +1,15 @@
 import { useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { api } from '@/lib/api';
+import { api, DeviceWithProfiles } from '@/lib/api';
+import type { SamplingProfile } from '@/lib/database.types';
 
 export default function DeviceDetailPage() {
   const { id } = useParams<{ id: string }>();
   const [showToken, setShowToken] = useState(false);
   const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery({
+  const { data: device, isLoading } = useQuery<DeviceWithProfiles>({
     queryKey: ['devices', id],
     queryFn: () => api.devices.get(id!),
   });
@@ -24,11 +25,9 @@ export default function DeviceDetailPage() {
     return <div className="text-center py-12 text-gray-500">Loading device...</div>;
   }
 
-  if (!data) {
+  if (!device) {
     return <div className="text-center py-12 text-gray-500">Device not found</div>;
   }
-
-  const device = data.device;
 
   return (
     <div className="space-y-6">
@@ -64,16 +63,16 @@ export default function DeviceDetailPage() {
           </div>
           <div>
             <div className="text-sm text-gray-500 mb-1">Client Type</div>
-            <div className="font-medium">{device.clientType}</div>
+            <div className="font-medium">{device.client_type}</div>
           </div>
           <div>
             <div className="text-sm text-gray-500 mb-1">Created</div>
-            <div className="font-medium">{new Date(device.createdAt).toLocaleString()}</div>
+            <div className="font-medium">{new Date(device.created_at).toLocaleString()}</div>
           </div>
           <div>
             <div className="text-sm text-gray-500 mb-1">Last Seen</div>
             <div className="font-medium">
-              {device.lastSeenAt ? new Date(device.lastSeenAt).toLocaleString() : 'Never'}
+              {device.last_seen_at ? new Date(device.last_seen_at).toLocaleString() : 'Never'}
             </div>
           </div>
         </div>
@@ -95,7 +94,7 @@ export default function DeviceDetailPage() {
               </button>
             </div>
             <div className="font-mono text-sm bg-white p-3 rounded border">
-              {showToken ? device.deviceToken : '••••••••••••••••••••••••••••••••'}
+              {showToken ? device.device_token : '••••••••••••••••••••••••••••••••'}
             </div>
           </div>
 
@@ -115,9 +114,9 @@ export default function DeviceDetailPage() {
 
       <div className="card">
         <h2 className="text-xl font-semibold mb-4">Sampling Profiles</h2>
-        {device.samplingProfiles && device.samplingProfiles.length > 0 ? (
+        {device.sampling_profiles && device.sampling_profiles.length > 0 ? (
           <div className="space-y-3">
-            {device.samplingProfiles.map((profile: any) => (
+            {device.sampling_profiles.map((profile: SamplingProfile) => (
               <div key={profile.id} className="border rounded-lg p-4">
                 <div className="flex items-start justify-between">
                   <div>
@@ -125,16 +124,16 @@ export default function DeviceDetailPage() {
                     <div className="mt-2 text-sm space-y-1">
                       <div>
                         <span className="text-gray-500">Rate:</span>{' '}
-                        <span className="font-medium">{profile.sampleRateHz} Hz</span>
+                        <span className="font-medium">{profile.sample_rate_hz} Hz</span>
                       </div>
                       <div>
                         <span className="text-gray-500">Size:</span>{' '}
-                        <span className="font-medium">{profile.sampleSizeBytes} bytes</span>
+                        <span className="font-medium">{profile.sample_size_bytes} bytes</span>
                       </div>
                     </div>
                   </div>
-                  <span className={`badge ${profile.isActive ? 'badge-success' : 'badge-warning'}`}>
-                    {profile.isActive ? 'Active' : 'Inactive'}
+                  <span className={`badge ${profile.is_active ? 'badge-success' : 'badge-warning'}`}>
+                    {profile.is_active ? 'Active' : 'Inactive'}
                   </span>
                 </div>
               </div>
@@ -148,10 +147,29 @@ export default function DeviceDetailPage() {
       <div className="card">
         <h2 className="text-xl font-semibold mb-4">Connection Example</h2>
         <p className="text-sm text-gray-600 mb-4">
-          Example WebSocket connection from your device:
+          Example connection from your device using Supabase Realtime:
         </p>
         <pre className="bg-gray-50 p-4 rounded-md overflow-x-auto text-sm">
-          <code>{`const ws = new WebSocket(\n  'ws://your-server/ws/entropy?token=${showToken ? device.deviceToken : 'YOUR_DEVICE_TOKEN'}'\n);\n\nws.onopen = () => {\n  // Send entropy samples\n  ws.send(JSON.stringify({\n    timestamp: new Date().toISOString(),\n    sequence: 1,\n    profileId: 'YOUR_PROFILE_ID',\n    bytes: btoa(entropyData) // base64 encoded\n  }));\n};`}</code>
+          <code>{`// Using Supabase Edge Function
+const response = await fetch(
+  'https://your-project.supabase.co/functions/v1/entropy-ingest',
+  {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-device-token': '${showToken ? device.device_token : 'YOUR_DEVICE_TOKEN'}'
+    },
+    body: JSON.stringify({
+      samples: [{
+        profile_id: 'YOUR_PROFILE_ID',
+        timestamp: new Date().toISOString(),
+        sequence: 1,
+        byte_length: entropyData.length,
+        sample_data: btoa(entropyData) // base64 encoded
+      }]
+    })
+  }
+);`}</code>
         </pre>
       </div>
     </div>

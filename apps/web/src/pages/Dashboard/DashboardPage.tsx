@@ -1,21 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { api } from '@/lib/api';
-import { Device } from '@coherencelab/shared';
-
-interface DevicesResponse {
-  devices: (Device & { _count: { entropySamples: number } })[];
-}
+import { api, DeviceWithCount } from '@/lib/api';
 
 export default function DashboardPage() {
-  const { data, isLoading } = useQuery<DevicesResponse>({
+  const { data: devices = [], isLoading } = useQuery<DeviceWithCount[]>({
     queryKey: ['devices'],
     queryFn: () => api.devices.list(),
   });
 
-  const devices = data?.devices || [];
   const activeDevices = devices.filter(d => d.status === 'active').length;
-  const totalSamples = devices.reduce((sum, d) => sum + d._count.entropySamples, 0);
+  // sampling_profiles is an array of { count: number }
+  const totalProfiles = devices.reduce((sum, d) => {
+    const profileCount = d.sampling_profiles?.[0]?.count ?? 0;
+    return sum + profileCount;
+  }, 0);
 
   return (
     <div className="space-y-6">
@@ -39,9 +37,9 @@ export default function DashboardPage() {
         </div>
 
         <div className="card">
-          <div className="text-sm font-medium text-gray-500">Total Samples</div>
+          <div className="text-sm font-medium text-gray-500">Sampling Profiles</div>
           <div className="mt-2 text-3xl font-bold text-primary-600">
-            {totalSamples.toLocaleString()}
+            {totalProfiles.toLocaleString()}
           </div>
         </div>
       </div>
@@ -79,7 +77,7 @@ export default function DashboardPage() {
                     Status
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
-                    Samples
+                    Profiles
                   </th>
                   <th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">
                     Last Seen
@@ -98,7 +96,7 @@ export default function DashboardPage() {
                       </Link>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {device.clientType}
+                      {device.client_type}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span
@@ -114,11 +112,11 @@ export default function DashboardPage() {
                       </span>
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {device._count.entropySamples.toLocaleString()}
+                      {(device.sampling_profiles?.[0]?.count ?? 0).toLocaleString()}
                     </td>
                     <td className="px-6 py-4 whitespace-nowrap text-sm text-gray-500">
-                      {device.lastSeenAt
-                        ? new Date(device.lastSeenAt).toLocaleString()
+                      {device.last_seen_at
+                        ? new Date(device.last_seen_at).toLocaleString()
                         : 'Never'}
                     </td>
                   </tr>

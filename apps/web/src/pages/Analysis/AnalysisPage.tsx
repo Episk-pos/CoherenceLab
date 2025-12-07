@@ -1,22 +1,18 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { api } from '@/lib/api';
+import type { AnalysisJob } from '@/lib/database.types';
 
 export default function AnalysisPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const queryClient = useQueryClient();
 
-  // For MVP, we'll fetch from the analyzer service directly
-  // In production, this would go through the backend collector
-  const { data, isLoading } = useQuery({
+  const { data: jobs = [], isLoading } = useQuery<AnalysisJob[]>({
     queryKey: ['analysis-jobs'],
-    queryFn: async () => {
-      const response = await fetch('http://localhost:8000/analysis/jobs');
-      return response.json();
-    },
+    queryFn: () => api.analysis.listJobs(),
     refetchInterval: 5000, // Poll every 5 seconds for status updates
   });
-
-  const jobs = data || [];
 
   return (
     <div className="space-y-6">
@@ -98,7 +94,7 @@ export default function AnalysisPage() {
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-gray-200">
-                {jobs.map((job: any) => (
+                {jobs.map((job) => (
                   <tr key={job.id} className="hover:bg-gray-50">
                     <td className="px-6 py-4 whitespace-nowrap">
                       <span
@@ -142,17 +138,34 @@ export default function AnalysisPage() {
       </div>
 
       {showCreateModal && (
-        <CreateAnalysisModal onClose={() => setShowCreateModal(false)} />
+        <CreateAnalysisModal
+          onClose={() => setShowCreateModal(false)}
+          onSuccess={() => {
+            queryClient.invalidateQueries({ queryKey: ['analysis-jobs'] });
+            setShowCreateModal(false);
+          }}
+        />
       )}
     </div>
   );
 }
 
-function CreateAnalysisModal({ onClose }: { onClose: () => void }) {
+function CreateAnalysisModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [tests, setTests] = useState<string[]>(['frequency', 'entropy']);
-  const [loading, setLoading] = useState(false);
+
+  const createMutation = useMutation({
+    mutationFn: () => api.analysis.createJob({
+      timeRangeStart: new Date(startDate).toISOString(),
+      timeRangeEnd: new Date(endDate).toISOString(),
+      testNames: tests,
+      parameters: {},
+    }),
+    onSuccess: () => {
+      onSuccess();
+    },
+  });
 
   const availableTests = [
     { value: 'frequency', label: 'Frequency Test' },
@@ -164,36 +177,7 @@ function CreateAnalysisModal({ onClose }: { onClose: () => void }) {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setLoading(true);
-
-    try {
-      // Call analyzer API directly (in production, this would go through backend)
-      const response = await fetch('http://localhost:8000/analysis/jobs', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-API-Key': 'dev-api-key', // TODO: Get from config
-        },
-        body: JSON.stringify({
-          time_range_start: new Date(startDate).toISOString(),
-          time_range_end: new Date(endDate).toISOString(),
-          test_names: tests,
-          parameters: {},
-        }),
-      });
-
-      if (response.ok) {
-        onClose();
-        window.location.reload(); // Refresh to show new job
-      } else {
-        alert('Failed to create analysis job');
-      }
-    } catch (error) {
-      console.error('Error creating analysis:', error);
-      alert('Error creating analysis job');
-    } finally {
-      setLoading(false);
-    }
+    createMutation.mutate();
   };
 
   const toggleTest = (test: string) => {
@@ -253,6 +237,12 @@ function CreateAnalysisModal({ onClose }: { onClose: () => void }) {
             </div>
           </div>
 
+          {createMutation.error && (
+            <div className="text-red-600 text-sm">
+              {createMutation.error instanceof Error ? createMutation.error.message : 'Failed to create job'}
+            </div>
+          )}
+
           <div className="flex space-x-3 pt-4">
             <button
               type="button"
@@ -263,10 +253,10 @@ function CreateAnalysisModal({ onClose }: { onClose: () => void }) {
             </button>
             <button
               type="submit"
-              disabled={loading || tests.length === 0}
+              disabled={createMutation.isPending || tests.length === 0}
               className="flex-1 btn-primary"
             >
-              {loading ? 'Creating...' : 'Create Job'}
+              {createMutation.isPending ? 'Creating...' : 'Create Job'}
             </button>
           </div>
         </form>

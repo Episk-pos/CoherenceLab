@@ -1,18 +1,14 @@
 import { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
-import { api } from '@/lib/api';
-import { Device } from '@coherencelab/shared';
-
-interface DevicesResponse {
-  devices: (Device & { _count: { entropySamples: number } })[];
-}
+import { api, DeviceWithCount } from '@/lib/api';
+import type { DeviceClientType } from '@/lib/database.types';
 
 export default function DevicesPage() {
   const [showCreateModal, setShowCreateModal] = useState(false);
   const queryClient = useQueryClient();
 
-  const { data, isLoading } = useQuery<DevicesResponse>({
+  const { data: devices = [], isLoading } = useQuery<DeviceWithCount[]>({
     queryKey: ['devices'],
     queryFn: () => api.devices.list(),
   });
@@ -23,8 +19,6 @@ export default function DevicesPage() {
       queryClient.invalidateQueries({ queryKey: ['devices'] });
     },
   });
-
-  const devices = data?.devices || [];
 
   const handleDelete = async (id: string, name: string) => {
     if (confirm(`Are you sure you want to delete device "${name}"?`)) {
@@ -68,7 +62,7 @@ export default function DevicesPage() {
               <div className="flex items-start justify-between mb-4">
                 <div>
                   <h3 className="text-lg font-semibold text-gray-900">{device.name}</h3>
-                  <p className="text-sm text-gray-500 mt-1">{device.clientType}</p>
+                  <p className="text-sm text-gray-500 mt-1">{device.client_type}</p>
                 </div>
                 <span
                   className={`badge ${
@@ -89,14 +83,16 @@ export default function DevicesPage() {
 
               <div className="space-y-2 mb-4 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-gray-500">Samples:</span>
-                  <span className="font-medium">{device._count.entropySamples.toLocaleString()}</span>
+                  <span className="text-gray-500">Profiles:</span>
+                  <span className="font-medium">
+                    {(device.sampling_profiles?.[0]?.count ?? 0).toLocaleString()}
+                  </span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-gray-500">Last seen:</span>
                   <span className="font-medium">
-                    {device.lastSeenAt
-                      ? new Date(device.lastSeenAt).toLocaleDateString()
+                    {device.last_seen_at
+                      ? new Date(device.last_seen_at).toLocaleDateString()
                       : 'Never'}
                   </span>
                 </div>
@@ -132,11 +128,11 @@ export default function DevicesPage() {
 function CreateDeviceModal({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
-  const [clientType, setClientType] = useState<string>('linux');
+  const [clientType, setClientType] = useState<DeviceClientType>('linux');
   const queryClient = useQueryClient();
 
   const createMutation = useMutation({
-    mutationFn: (data: { name: string; description?: string; clientType?: string }) =>
+    mutationFn: (data: { name: string; description?: string; clientType?: DeviceClientType }) =>
       api.devices.create(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['devices'] });
@@ -146,7 +142,7 @@ function CreateDeviceModal({ onClose }: { onClose: () => void }) {
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    createMutation.mutate({ name, description, clientType });
+    createMutation.mutate({ name, description: description || undefined, clientType });
   };
 
   return (
@@ -188,7 +184,7 @@ function CreateDeviceModal({ onClose }: { onClose: () => void }) {
             </label>
             <select
               value={clientType}
-              onChange={(e) => setClientType(e.target.value)}
+              onChange={(e) => setClientType(e.target.value as DeviceClientType)}
               className="input"
             >
               <option value="raspi">Raspberry Pi</option>
@@ -198,6 +194,12 @@ function CreateDeviceModal({ onClose }: { onClose: () => void }) {
               <option value="unknown">Unknown</option>
             </select>
           </div>
+
+          {createMutation.error && (
+            <div className="text-red-600 text-sm">
+              {createMutation.error instanceof Error ? createMutation.error.message : 'Failed to create device'}
+            </div>
+          )}
 
           <div className="flex space-x-3 pt-4">
             <button
